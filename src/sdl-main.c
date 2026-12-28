@@ -1,6 +1,7 @@
 #include <SDL.h>
 #include <getopt.h>
 #include <math.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -98,8 +99,26 @@ static void usage() {
   exit(1);
 }
 
+static struct RISC *g_profile_risc = NULL;
+static volatile sig_atomic_t g_signal_quit = 0;
+
+static void dump_profile_on_exit(void) {
+  if (g_profile_risc) {
+    risc_profile_dump_json(g_profile_risc, "results/emu_profile.json");
+  }
+}
+
+static void handle_profile_signal(int sig) {
+  (void)sig;
+  g_signal_quit = 1;
+}
+
 int main (int argc, char *argv[]) {
   struct RISC *risc = risc_new();
+  g_profile_risc = risc;
+  atexit(dump_profile_on_exit);
+  signal(SIGINT, handle_profile_signal);
+  signal(SIGTERM, handle_profile_signal);
   risc_set_serial(risc, &pclink);
   risc_set_clipboard(risc, &sdl_clipboard);
 
@@ -252,7 +271,7 @@ int main (int argc, char *argv[]) {
 
   bool done = false;
   bool mouse_was_offscreen = false;
-  while (!done) {
+  while (!done && !g_signal_quit) {
     uint32_t frame_start = SDL_GetTicks();
 
     SDL_Event event;

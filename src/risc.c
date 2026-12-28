@@ -54,6 +54,8 @@ struct RISC {
 
   uint32_t *RAM;
   uint32_t ROM[ROMWords];
+
+  struct RISC_Profile profile;
 };
 
 enum {
@@ -210,6 +212,9 @@ static void risc_single_step(struct RISC *risc) {
 
     switch (op) {
       case MOV: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         if ((ir & ubit) == 0) {
           a_val = c_val;
         } else if ((ir & qbit) != 0) {
@@ -226,34 +231,58 @@ static void risc_single_step(struct RISC *risc) {
         break;
       }
       case LSL: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val << (c_val & 31);
         break;
       }
       case ASR: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = ((int32_t)b_val) >> (c_val & 31);
         break;
       }
       case ROR: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = (b_val >> (c_val & 31)) | (b_val << (-c_val & 31));
         break;
       }
       case AND: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val & c_val;
         break;
       }
       case ANN: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val & ~c_val;
         break;
       }
       case IOR: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val | c_val;
         break;
       }
       case XOR: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val ^ c_val;
         break;
       }
       case ADD: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val + c_val;
         if ((ir & ubit) != 0) {
           a_val += risc->C;
@@ -263,6 +292,9 @@ static void risc_single_step(struct RISC *risc) {
         break;
       }
       case SUB: {
+        risc->profile.alu_ops++;
+        risc->profile.cyc_alu += 1;
+        risc->profile.cyc_total += 1;
         a_val = b_val - c_val;
         if ((ir & ubit) != 0) {
           a_val -= risc->C;
@@ -272,6 +304,9 @@ static void risc_single_step(struct RISC *risc) {
         break;
       }
       case MUL: {
+        risc->profile.mul_ops++;
+        risc->profile.cyc_mul += 4;
+        risc->profile.cyc_total += 4;
         uint64_t tmp;
         if ((ir & ubit) == 0) {
           tmp = (int64_t)(int32_t)b_val * (int64_t)(int32_t)c_val;
@@ -283,6 +318,9 @@ static void risc_single_step(struct RISC *risc) {
         break;
       }
       case DIV: {
+        risc->profile.other_ops++;
+        risc->profile.cyc_other += 4;
+        risc->profile.cyc_total += 4;
         if ((int32_t)c_val > 0) {
           if ((ir & ubit) == 0) {
             a_val = (int32_t)b_val / (int32_t)c_val;
@@ -303,18 +341,30 @@ static void risc_single_step(struct RISC *risc) {
         break;
       }
       case FAD: {
+        risc->profile.other_ops++;
+        risc->profile.cyc_other += 4;
+        risc->profile.cyc_total += 4;
         a_val = fp_add(b_val, c_val, ir & ubit, ir & vbit);
         break;
       }
       case FSB: {
+        risc->profile.other_ops++;
+        risc->profile.cyc_other += 4;
+        risc->profile.cyc_total += 4;
         a_val = fp_add(b_val, c_val ^ 0x80000000, ir & ubit, ir & vbit);
         break;
       }
       case FML: {
+        risc->profile.other_ops++;
+        risc->profile.cyc_other += 4;
+        risc->profile.cyc_total += 4;
         a_val = fp_mul(b_val, c_val);
         break;
       }
       case FDV: {
+        risc->profile.other_ops++;
+        risc->profile.cyc_other += 4;
+        risc->profile.cyc_total += 4;
         a_val = fp_div(b_val, c_val);
         break;
       }
@@ -322,10 +372,15 @@ static void risc_single_step(struct RISC *risc) {
         abort();  // unreachable
       }
     }
+    risc->profile.inst_count++;
     risc_set_register(risc, a, a_val);
   }
   else if ((ir & qbit) == 0) {
     // Memory instructions
+    risc->profile.ldst_ops++;
+    risc->profile.cyc_ldst += 2;
+    risc->profile.cyc_total += 2;
+    risc->profile.inst_count++;
     uint32_t a = (ir & 0x0F000000) >> 24;
     uint32_t b = (ir & 0x00F00000) >> 20;
     int32_t off = ir & 0x000FFFFF;
@@ -350,6 +405,8 @@ static void risc_single_step(struct RISC *risc) {
   }
   else {
     // Branch instructions
+    risc->profile.branch_ops++;
+    risc->profile.inst_count++;
     bool t = (ir >> 27) & 1;
     switch ((ir >> 24) & 7) {
       case 0: t ^= risc->N; break;
@@ -363,6 +420,9 @@ static void risc_single_step(struct RISC *risc) {
       default: abort();  // unreachable
     }
     if (t) {
+      risc->profile.branch_taken++;
+      risc->profile.cyc_branch += 2;
+      risc->profile.cyc_total += 2;
       if ((ir & vbit) != 0) {
         risc_set_register(risc, 15, risc->PC * 4);
       }
@@ -374,6 +434,10 @@ static void risc_single_step(struct RISC *risc) {
         off = (off ^ 0x00800000) - 0x00800000;  // sign-extend
         risc->PC = risc->PC + off;
       }
+    } else {
+      risc->profile.branch_not_taken++;
+      risc->profile.cyc_branch += 1;
+      risc->profile.cyc_total += 1;
     }
   }
 }
@@ -613,4 +677,97 @@ struct Damage risc_get_framebuffer_damage(struct RISC *risc) {
     .y2 = 0
   };
   return dmg;
+}
+
+void risc_profile_reset(struct RISC *risc) {
+  memset(&risc->profile, 0, sizeof(risc->profile));
+}
+
+struct RISC_Profile risc_profile_get(const struct RISC *risc) {
+  return risc->profile;
+}
+
+int risc_profile_dump_json(const struct RISC *risc, const char *path) {
+  FILE *fp = fopen(path, "w");
+  if (!fp) {
+    return -1;
+  }
+  const struct RISC_Profile *p = &risc->profile;
+  fprintf(fp,
+    "{\n"
+    "  \"cyc_total\": %llu,\n"
+    "  \"cyc_alu\": %llu,\n"
+    "  \"cyc_mul\": %llu,\n"
+    "  \"cyc_ldst\": %llu,\n"
+    "  \"cyc_branch\": %llu,\n"
+    "  \"cyc_other\": %llu,\n"
+    "  \"inst_count\": %llu,\n"
+    "  \"alu_ops\": %llu,\n"
+    "  \"mul_ops\": %llu,\n"
+    "  \"ldst_ops\": %llu,\n"
+    "  \"branch_ops\": %llu,\n"
+    "  \"branch_taken\": %llu,\n"
+    "  \"branch_not_taken\": %llu,\n"
+    "  \"other_ops\": %llu\n"
+    "}\n",
+    (unsigned long long)p->cyc_total,
+    (unsigned long long)p->cyc_alu,
+    (unsigned long long)p->cyc_mul,
+    (unsigned long long)p->cyc_ldst,
+    (unsigned long long)p->cyc_branch,
+    (unsigned long long)p->cyc_other,
+    (unsigned long long)p->inst_count,
+    (unsigned long long)p->alu_ops,
+    (unsigned long long)p->mul_ops,
+    (unsigned long long)p->ldst_ops,
+    (unsigned long long)p->branch_ops,
+    (unsigned long long)p->branch_taken,
+    (unsigned long long)p->branch_not_taken,
+    (unsigned long long)p->other_ops);
+  fclose(fp);
+  return 0;
+}
+
+void risc_set_pc(struct RISC *risc, uint32_t word_pc) {
+  risc->PC = word_pc;
+}
+
+uint32_t risc_get_pc(const struct RISC *risc) {
+  return risc->PC;
+}
+
+void risc_set_reg(struct RISC *risc, int reg, uint32_t value) {
+  if (reg >= 0 && reg < 16) {
+    risc->R[reg] = value;
+  }
+}
+
+uint32_t risc_get_reg(const struct RISC *risc, int reg) {
+  if (reg >= 0 && reg < 16) {
+    return risc->R[reg];
+  }
+  return 0;
+}
+
+void risc_write_ram_word(struct RISC *risc, uint32_t byte_addr, uint32_t value) {
+  if (byte_addr < risc->mem_size) {
+    risc->RAM[byte_addr / 4] = value;
+  }
+}
+
+uint32_t risc_read_ram_word(const struct RISC *risc, uint32_t byte_addr) {
+  if (byte_addr < risc->mem_size) {
+    return risc->RAM[byte_addr / 4];
+  }
+  return 0;
+}
+
+int risc_run_until_pc(struct RISC *risc, uint32_t halt_word_pc, uint32_t max_steps) {
+  for (uint32_t i = 0; i < max_steps; i++) {
+    if (risc->PC == halt_word_pc) {
+      return 0;
+    }
+    risc_single_step(risc);
+  }
+  return -1;
 }
